@@ -507,7 +507,13 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   }
 
   function leaveGame() {
-    if (mp && mp.pc) { try { mp.pc.close(); } catch (e) {} }
+    const old = mp;
+    if (old) {
+      // avisa o amigo que saímos de verdade (diferente de uma queda de conexão)
+      try { if (old.ch && old.ch.readyState === 'open') old.ch.send(JSON.stringify({ t: 'bye' })); } catch (e) {}
+      setTimeout(() => { try { old.pc && old.pc.close(); } catch (e) {} }, 300);
+    }
+    clearTimeout(connTimer);
     mp = null;
     running = false;
     if (game) {
@@ -764,7 +770,8 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     if (race) txt += '\nMoedas: ' + coins;
     if (mp) {
       if (game.remote) {
-        let r = 'Amigo: argola ' + Math.max(0, game.remote.rg) + '/' + TOTAL;
+        const semSinal = performance.now() - (game.lastRemote || 0) > 2500;
+        let r = 'Amigo: ' + (semSinal ? 'sem sinal · ' : '') + 'argola ' + Math.max(0, game.remote.rg) + '/' + TOTAL;
         if (game.remote.rf >= 0) r += ' · chegou em ' + fmt(game.remote.rf);
         txt += '\n' + r;
       } else txt += '\nAmigo: aguardando...';
@@ -857,23 +864,27 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   function encode(desc) { return btoa(unescape(encodeURIComponent(JSON.stringify(desc)))); }
   function decode(text) { return JSON.parse(decodeURIComponent(escape(atob(text.trim())))); }
 
-  function remoteGone() {
-    if (!mp) return;
+  let connTimer = null;
+  function remoteLost(motivo) {
+    if (!mp || !mp.ch) return;
     mp.ch = null;
+    clearTimeout(connTimer);
     if (game) {
       game.remote = null;
       game.rShown = null;
       if (game.remoteMesh) { scene.remove(game.remoteMesh); game.remoteMesh = null; }
     }
-    say('Seu amigo saiu da partida', 3000);
-    statusEl.textContent = 'Amigo desconectou.';
+    say(motivo, 3500);
+    statusEl.textContent = motivo;
   }
 
   function onMessage(m) {
     if (m.t === 'mode') {
       if (!running && mp) startSession(m.m, 'guest');
     } else if (m.t === 's') {
-      if (game) game.remote = m;
+      if (game) { game.remote = m; game.lastRemote = performance.now(); }
+    } else if (m.t === 'bye') {
+      remoteLost('Seu amigo saiu da partida');
     } else if (m.t === 'go') {
       if (game && game.race) raceGo();
     } else if (m.t === 'p') {
@@ -888,7 +899,7 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   function attachChannel(channel, role, mode) {
     mp = { pc: mp && mp.pc, ch: channel, role };
     channel.onmessage = e => onMessage(JSON.parse(e.data));
-    channel.onclose = remoteGone;
+    channel.onclose = () => { clearTimeout(connTimer); connTimer = setTimeout(() => remoteLost('Conexão perdida com o amigo'), 1500); };
     const open = () => {
       statusEl.textContent = 'Conectado!';
       if (role === 'host') {
@@ -903,7 +914,19 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
 
   function watchPeer(pc) {
     pc.onconnectionstatechange = () => {
-      if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) remoteGone();
+      const st = pc.connectionState;
+      if (st === 'connected') {
+        clearTimeout(connTimer);
+        if (mp && mp.ch) statusEl.textContent = 'Conectado!';
+      } else if (st === 'disconnected') {
+        // queda momentânea (Wi-Fi, troca de rede): espera o navegador recuperar antes de desistir
+        say('Conexão instável… aguardando o amigo', 2500);
+        clearTimeout(connTimer);
+        connTimer = setTimeout(() => remoteLost('Conexão perdida com o amigo'), 10000);
+      } else if (st === 'failed' || st === 'closed') {
+        clearTimeout(connTimer);
+        remoteLost('Conexão perdida com o amigo');
+      }
     };
   }
 
