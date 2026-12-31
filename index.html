@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Anéis no Céu</title>
+<title>Anéis 3D</title>
+<meta name="claude:search" content="Jogo de avião 3D realista: voe pelas argolas no céu para ganhar moedas e compre aviões mais rápidos. Controle o motor, o nariz e as curvas. Tem modo para dois jogadores no mesmo computador ou na mesma rede. Também chamado de simulador de voo arcade, jogo de avião ou jogo de argolas.">
 <style>
-html,body{margin:0;height:100%;background:#0b1d33;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
-canvas{display:block;width:100vw;height:100vh}
-#hud{position:fixed;top:10px;left:12px;font-size:17px;text-shadow:0 1px 3px #000;pointer-events:none}
-#menu{position:fixed;inset:0;background:rgba(5,15,30,.88);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+html,body{margin:0;height:100%;background:#87ceeb;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;top:10px;left:12px;font-size:16px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
+#msg{position:fixed;top:14%;left:0;right:0;text-align:center;font-size:26px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none;min-height:34px}
+#alerta{position:fixed;bottom:16px;left:0;right:0;text-align:center;font-size:20px;font-weight:700;color:#ff6b6b;text-shadow:0 1px 4px #000;pointer-events:none}
+#menu{position:fixed;inset:0;background:rgba(5,25,45,.6);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
 #menu.hidden{display:none}
-.box{background:#14314f;border-radius:12px;padding:20px;max-width:460px;width:100%;max-height:92vh;overflow:auto;box-sizing:border-box}
+.box{background:#14314f;border-radius:12px;padding:20px;max-width:480px;width:100%;max-height:92vh;overflow:auto;box-sizing:border-box}
 .hidden{display:none !important}
 button{background:#2e86de;color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer;margin:4px 4px 4px 0}
 button:disabled{background:#555;cursor:default}
@@ -21,17 +24,27 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
 </style>
 </head>
 <body>
-<canvas id="c" role="img" aria-label="Jogo de avião passando por argolas"></canvas>
 <div id="hud"></div>
+<div id="msg"></div>
+<div id="alerta"></div>
 
 <div id="menu">
   <div class="box" id="mainBox">
-    <h1 style="margin-top:0">Anéis no Céu</h1>
-    <p>Voe pelas argolas para ganhar moedas e compre aviões melhores e mais rápidos.</p>
-    <p style="font-size:13px;opacity:.85">Teclado: ← → girar, ↑ ↓ acelerar/frear. Celular: toque na metade esquerda ou direita da tela. Esc volta ao menu.</p>
-    <button id="btnPlay">Jogar sozinho</button>
-    <button id="btnHost">Multiplayer: criar sala</button>
-    <button id="btnJoin">Multiplayer: entrar na sala</button>
+    <h1 style="margin-top:0">Anéis 3D</h1>
+    <p>Voe pelas argolas douradas para ganhar moedas. Use o dinheiro para comprar aviões mais rápidos.</p>
+    <p style="font-size:13px;opacity:.85;line-height:1.6">
+      <b>W / S</b>: aumentar ou diminuir o motor (acelerador)<br>
+      <b>↑ / ↓</b>: nariz para cima ou para baixo<br>
+      <b>← / →</b>: inclinar para fazer curvas<br>
+      Velocidade baixa demais faz o avião <b>estolar</b> e cair. Se bater no chão rápido, você cai.<br>
+      Celular: toque na metade esquerda ou direita para inclinar; a tela inteira aumenta o motor.<br>
+      Esc volta ao menu.
+    </p>
+    <button id="play">Jogar sozinho</button>
+    <div id="mpButtons">
+      <button id="btnHost">Multiplayer: criar sala</button>
+      <button id="btnJoin">Multiplayer: entrar na sala</button>
+    </div>
     <h3>Loja</h3>
     <div id="shop"></div>
   </div>
@@ -43,243 +56,455 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   </div>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function () {
-  // ---------- Canvas ----------
-  const cv = document.getElementById('c');
-  const ctx = cv.getContext('2d');
-  function resize() { cv.width = innerWidth; cv.height = innerHeight; }
-  addEventListener('resize', resize);
-  resize();
+  // Build: true = com multiplayer; false = versão para o artefato (WebRTC é bloqueado lá)
+  const MULTI = true;
 
-  // ---------- Aviões ----------
+  // ================= MODELO DE VOO (puro, sem gráficos) =================
+  // Unidades: metros e segundos. G = gravidade.
+  // PHYSICS-START
+  const G = 9.81;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const vlen = v => Math.hypot(v.x, v.y, v.z);
+  const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+
+  // psi = rumo, theta = nariz (cima +), phi = inclinação (+ = puxa para o lado "side")
+  function newAircraft(spec, x, y, z, psi) {
+    const v0 = spec.vmax * 0.6;
+    return {
+      p: { x, y, z },
+      v: { x: Math.sin(psi) * v0, y: 0, z: Math.cos(psi) * v0 },
+      psi, theta: 0.05, phi: 0,
+      thr: 0.6, stalled: false, crashed: false
+    };
+  }
+
+  // inp: { pitch: -1..1 (nariz), roll: -1..1 (direita = +1), thr: -1..1 (motor) }
+  function stepFlight(s, spec, inp, dt) {
+    s.crashed = false;
+    s.thr = clamp(s.thr + inp.thr * 0.5 * dt, 0, 1);
+
+    const hz = Math.hypot(s.v.x, s.v.z);
+    const V = Math.max(0.5, vlen(s.v));
+    const gamma = Math.atan2(s.v.y, hz);
+
+    // nariz: comando do piloto; sem comando, o piloto automático leve mantém um ângulo de ataque de cruzeiro
+    if (inp.pitch !== 0) s.theta += inp.pitch * 0.9 * dt;
+    else s.theta += (gamma + 0.06 - s.theta) * Math.min(1, 0.6 * dt);
+    s.theta = clamp(s.theta, -1.3, 1.3);
+
+    // inclinação: direita = +1 vira para a direita (sinal invertido em relação a "side")
+    if (inp.roll !== 0) s.phi += -inp.roll * 1.8 * dt;
+    else s.phi += -s.phi * Math.min(1, 1.5 * dt);
+    s.phi = clamp(s.phi, -1.3, 1.3);
+
+    const alpha = clamp(s.theta - gamma, -0.6, 0.6);
+    const sinT = Math.sin(s.theta), cosT = Math.cos(s.theta);
+    const sinP = Math.sin(s.psi), cosP = Math.cos(s.psi);
+    const sinR = Math.sin(s.phi), cosR = Math.cos(s.phi);
+
+    const f = { x: cosT * sinP, y: sinT, z: cosT * cosP };          // direção do nariz
+    const side = { x: cosP, y: 0, z: -sinP };                        // lado de "side" (esquerda na tela)
+    const up0 = { x: -sinT * sinP, y: cosT, z: -sinT * cosP };       // "para cima" do avião
+    const up = {
+      x: up0.x * cosR + side.x * sinR,
+      y: up0.y * cosR,
+      z: up0.z * cosR + side.z * sinR
+    };
+
+    // sustentação: depende do ângulo de ataque e da velocidade, cai quando estola
+    const speedF = clamp(V / spec.stall, 0, 1);
+    const stallA = 0.32;
+    const aStall = Math.abs(alpha) > stallA ? Math.max(0, 1 - (Math.abs(alpha) - stallA) * 5) : 1;
+    s.stalled = speedF < 1 || Math.abs(alpha) > stallA;
+    if (s.stalled) s.theta += (-0.2 - s.theta) * Math.min(1, 0.4 * dt); // estol: nariz tende a cair
+
+    // calibrado para voar nivelado (AoA 0.06) em ~80% da velocidade máxima
+    const Kl = G / (0.06 * Math.pow(0.8 * spec.vmax, 2));
+    const liftMag = clamp(Kl * alpha * V * V * aStall * speedF * speedF, -2.5 * G, 2.5 * G);
+
+    // arrasto e empuxo
+    const cd = spec.thrust / (spec.vmax * spec.vmax);
+    const T = s.thr * spec.thrust;
+    const ax = f.x * T + up.x * liftMag - cd * V * s.v.x;
+    const ay = f.y * T + up.y * liftMag - cd * V * s.v.y - G;
+    const az = f.z * T + up.z * liftMag - cd * V * s.v.z;
+
+    // curva coordenada: a componente lateral da sustentação gira o rumo
+    const aSide = liftMag * sinR;
+    s.psi += (aSide / V) * dt;
+
+    s.v = { x: s.v.x + ax * dt, y: s.v.y + ay * dt, z: s.v.z + az * dt };
+    s.p = { x: s.p.x + s.v.x * dt, y: s.p.y + s.v.y * dt, z: s.p.z + s.v.z * dt };
+
+    // chão
+    if (s.p.y < 0) {
+      if (s.v.y < -9) s.crashed = true;
+      s.p.y = 0;
+      if (s.v.y < 0) s.v.y = 0;
+      s.v.x *= 0.98; s.v.z *= 0.98;
+    }
+    return s;
+  }
+
+  // vetores de orientação para desenhar o avião
+  function bodyVectors(s) {
+    const sinT = Math.sin(s.theta), cosT = Math.cos(s.theta);
+    const sinP = Math.sin(s.psi), cosP = Math.cos(s.psi);
+    const sinR = Math.sin(s.phi), cosR = Math.cos(s.phi);
+    const f = { x: cosT * sinP, y: sinT, z: cosT * cosP };
+    const side = { x: cosP, y: 0, z: -sinP };
+    const up0 = { x: -sinT * sinP, y: cosT, z: -sinT * cosP };
+    const up = { x: up0.x * cosR + side.x * sinR, y: up0.y * cosR, z: up0.z * cosR + side.z * sinR };
+    return { f, up };
+  }
+  // PHYSICS-END
+
+  // ================= ESTADO E PERSISTÊNCIA =================
   const PLANES = [
-    { id: 'basic',  nome: 'Pipinha',    preco: 0,    vel: 3,   giro: 0.05,  cor: '#e74c3c' },
-    { id: 'rapido', nome: 'Veloz',      preco: 150,  vel: 4.5, giro: 0.06,  cor: '#3498db' },
-    { id: 'turbo',  nome: 'Turbo X',    preco: 400,  vel: 6,   giro: 0.075, cor: '#f1c40f' },
-    { id: 'lenda',  nome: 'Relâmpago',  preco: 1000, vel: 8,   giro: 0.09,  cor: '#9b59b6' }
+    { id: 'basic',  nome: 'Pipinha',   preco: 0,    vmax: 50,  stall: 17, thrust: 7,    cor: 0xe74c3c },
+    { id: 'rapido', nome: 'Veloz',     preco: 150,  vmax: 68,  stall: 19, thrust: 9.5,  cor: 0x3498db },
+    { id: 'turbo',  nome: 'Turbo X',   preco: 400,  vmax: 85,  stall: 21, thrust: 12.5, cor: 0xf1c40f },
+    { id: 'lenda',  nome: 'Relâmpago', preco: 1000, vmax: 110, stall: 23, thrust: 17,   cor: 0x9b59b6 }
   ];
   function planeOf(id) { return PLANES.find(p => p.id === id) || PLANES[0]; }
 
-  // ---------- Save ----------
   let coins = 0, owned = ['basic'], selected = 'basic';
   try {
-    const s = JSON.parse(localStorage.getItem('aviaoSave') || 'null');
+    const s = JSON.parse(localStorage.getItem('aviao3dSave') || 'null');
     if (s) { coins = s.coins || 0; owned = s.owned || owned; selected = s.selected || selected; }
   } catch (e) {}
   function save() {
-    try { localStorage.setItem('aviaoSave', JSON.stringify({ coins, owned, selected })); } catch (e) {}
+    try { localStorage.setItem('aviao3dSave', JSON.stringify({ coins, owned, selected })); } catch (e) {}
   }
 
-  // ---------- Entrada ----------
+  // ================= ENTRADA =================
   const keys = {};
+  let touchTurn = 0, touchThr = 0;
   addEventListener('keydown', e => {
     keys[e.key] = true;
     if (e.key.startsWith('Arrow')) e.preventDefault();
-    if (e.key === 'Escape' && game) endGame();
+    if (e.key === 'Escape' && running) showMenu();
   });
   addEventListener('keyup', e => { keys[e.key] = false; });
-
-  let touchTurn = 0, touchThr = 0;
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; touchTurn = 0; touchThr = 0; });
   function touchSide(e) {
     const t = e.touches[0];
     touchTurn = t.clientX < innerWidth / 2 ? -1 : 1;
-    touchThr = 1;
+    touchThr = 0;
   }
-  cv.addEventListener('touchstart', e => { if (game) touchSide(e); }, { passive: true });
-  cv.addEventListener('touchmove', e => { if (game) touchSide(e); }, { passive: true });
-  cv.addEventListener('touchend', () => { touchTurn = 0; touchThr = 0; });
+  addEventListener('touchstart', e => { if (running) touchSide(e); }, { passive: true });
+  addEventListener('touchmove', e => { if (running) touchSide(e); }, { passive: true });
+  addEventListener('touchend', () => { touchTurn = 0; });
 
-  // ---------- Argolas (mundo determinístico: igual nos dois computadores) ----------
-  const CELL = 600;
+  // ================= CENA =================
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.insertBefore(renderer.domElement, document.body.firstChild);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x9fd8f0, 500, 2600);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 4000);
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a6b35, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+  sun.position.set(200, 400, 100);
+  scene.add(sun);
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(9000, 9000),
+    new THREE.MeshStandardMaterial({ color: 0x4caf50 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  });
+
+  function makePlane(color) {
+    const m = () => new THREE.MeshStandardMaterial({ color });
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 12, 12), m());
+    body.rotation.x = Math.PI / 2;
+    g.add(body);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 12), m());
+    nose.rotation.x = Math.PI / 2;
+    nose.position.z = 7.5;
+    g.add(nose);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 3), m());
+    wing.position.z = 1;
+    g.add(wing);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 2), m());
+    tail.position.z = -5;
+    g.add(tail);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3, 2), m());
+    fin.position.set(0, 1.5, -5);
+    g.add(fin);
+    return g;
+  }
+  // ajusta o modelo para a orientação física (nariz em +z, "para cima" em +y)
+  function orientPlane(mesh, f, up) {
+    const z = new THREE.Vector3(f.x, f.y, f.z);
+    const y = new THREE.Vector3(up.x, up.y, up.z);
+    const x = new THREE.Vector3().crossVectors(y, z);
+    const m = new THREE.Matrix4().makeBasis(x, y, z);
+    mesh.quaternion.setFromRotationMatrix(m);
+  }
+
+  // ================= MUNDO: ARGOLAS E NUVENS (determinístico) =================
+  const CELL = 400;
+  const RING_R = 30;
   function rnd(i, j, s) { const n = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return n - Math.floor(n); }
   function ringAt(i, j) {
-    if (rnd(i, j, 0) > 0.35) return null;
+    if (rnd(i, j, 0) > 0.4) return null;
     return {
       id: i + ',' + j,
       x: (i + 0.15 + 0.7 * rnd(i, j, 1)) * CELL,
-      y: (j + 0.15 + 0.7 * rnd(i, j, 2)) * CELL,
-      r: 40
+      y: 40 + rnd(i, j, 3) * 180,
+      z: (j + 0.15 + 0.7 * rnd(i, j, 2)) * CELL,
+      rx: (rnd(i, j, 5) - 0.5) * 0.9,
+      ry: rnd(i, j, 4) * Math.PI * 2
     };
   }
-  function ringsAround(x, y) {
+  function cellsNear(x, z, r) {
     const out = [];
-    const ci = Math.floor(x / CELL), cj = Math.floor(y / CELL);
-    for (let i = ci - 3; i <= ci + 3; i++)
-      for (let j = cj - 3; j <= cj + 3; j++) {
-        const r = ringAt(i, j);
-        if (r) out.push(r);
-      }
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    for (let i = ci - r; i <= ci + r; i++)
+      for (let j = cj - r; j <= cj + r; j++) out.push([i, j]);
     return out;
   }
+  const ringGeo = new THREE.TorusGeometry(RING_R, 2.5, 12, 40);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd54a, emissive: 0x553300 });
+  const doneMat = new THREE.MeshStandardMaterial({ color: 0x777777 });
+  const ringMeshes = new Map();
 
-  // ---------- Partida ----------
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+  const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
+  const cloudMeshes = new Map();
+
+  function syncWorld(pos) {
+    for (const [i, j] of cellsNear(pos.x, pos.z, 4)) {
+      const key = i + ',' + j;
+      const r = ringAt(i, j);
+      if (r && !ringMeshes.has(r.id)) {
+        const m = new THREE.Mesh(ringGeo, ringMat);
+        m.position.set(r.x, r.y, r.z);
+        m.rotation.set(r.rx, r.ry, 0);
+        scene.add(m);
+        ringMeshes.set(r.id, { m, r });
+      }
+      if (!cloudMeshes.has(key) && rnd(i, j, 6) < 0.3) {
+        const g = new THREE.Group();
+        const cx = (i + 0.5) * CELL + (rnd(i, j, 7) - 0.5) * 120;
+        const cz = (j + 0.5) * CELL + (rnd(i, j, 8) - 0.5) * 120;
+        const cy = 160 + rnd(i, j, 9) * 140;
+        for (let k = 0; k < 4; k++) {
+          const s = new THREE.Mesh(cloudGeo, cloudMat);
+          s.scale.setScalar(18 + rnd(i, j, 10 + k) * 14);
+          s.position.set((rnd(i, j, 20 + k) - 0.5) * 50, (rnd(i, j, 30 + k) - 0.5) * 8, (rnd(i, j, 40 + k) - 0.5) * 30);
+          g.add(s);
+        }
+        g.position.set(cx, cy, cz);
+        scene.add(g);
+        cloudMeshes.set(key, g);
+      }
+    }
+    for (const [id, o] of ringMeshes) {
+      if (Math.hypot(o.r.x - pos.x, o.r.z - pos.z) > 2000) { scene.remove(o.m); ringMeshes.delete(id); }
+    }
+    for (const [key, g] of cloudMeshes) {
+      const [i, j] = key.split(',').map(Number);
+      if (Math.hypot((i + 0.5) * CELL - pos.x, (j + 0.5) * CELL - pos.z) > 2400) { scene.remove(g); cloudMeshes.delete(key); }
+    }
+  }
+
+  // ================= PARTIDA =================
+  let running = false;
   let game = null;
-  function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  let mp = null;          // estado do multiplayer
+  const msgEl = document.getElementById('msg');
+  const alertaEl = document.getElementById('alerta');
+  let msgTimer = 0;
+  function say(text, ms) { msgEl.textContent = text; msgTimer = performance.now() + (ms || 2000); }
 
-  function startGame(channel, startX) {
+  function startGame(channel, role) {
+    if (running) return;
+    if (game && game.planeMesh) scene.remove(game.planeMesh);
+    for (const [, o] of ringMeshes) scene.remove(o.m);
+    ringMeshes.clear();
+
+    const spec = planeOf(selected);
+    const startX = role === 'guest' ? 60 : role === 'host' ? -60 : 0;
     game = {
-      me: { x: startX, y: 0, ang: -Math.PI / 2, spd: 0 },
+      spec,
+      s: newAircraft(spec, startX, 120, 0, 0),
+      planeMesh: makePlane(spec.cor),
       done: new Set(),
       count: 0,
       gain: 0,
-      remote: null,
-      ch: channel,
-      lastSend: 0
+      acc: 0,
+      ch: channel || null,
+      lastSend: 0,
+      remoteMesh: null,
+      remote: null
     };
+    scene.add(game.planeMesh);
     if (channel) {
       channel.onmessage = e => {
         const m = JSON.parse(e.data);
-        if (m.t === 's') game.remote = { x: m.x, y: m.y, a: m.a, c: m.c, g: m.g };
+        if (m.t === 's') {
+          game.remote = { p: m.p, f: m.f, u: m.u, c: m.c, g: m.g };
+        }
       };
+      game.remoteMesh = makePlane(0x3498db);
+      scene.add(game.remoteMesh);
     }
+    running = true;
     hideMenu();
+    say(channel ? 'Multiplayer: vocês estão na mesma partida' : 'Boa voo!', 2000);
   }
 
   function endGame() {
-    if (pc) { try { pc.close(); } catch (e) {} }
-    pc = null; dc = null; game = null;
-    showMainBox();
+    if (mp && mp.pc) { try { mp.pc.close(); } catch (e) {} }
+    mp = null;
+    running = false;
+    if (game && game.remoteMesh) scene.remove(game.remoteMesh);
+    game = null;
   }
 
-  function update() {
-    const me = game.me;
-    const pl = planeOf(selected);
+  function showMenu() {
+    running = false;
+    document.getElementById('menu').classList.remove('hidden');
+    document.getElementById('mainBox').classList.remove('hidden');
+    document.getElementById('netBox').classList.add('hidden');
+    renderShop();
+  }
+  function hideMenu() { document.getElementById('menu').classList.add('hidden'); }
 
-    let turn = (keys.ArrowLeft || keys.a || keys.A ? -1 : 0) + (keys.ArrowRight || keys.d || keys.D ? 1 : 0) + touchTurn;
-    turn = Math.max(-1, Math.min(1, turn));
-    let thr = (keys.ArrowUp || keys.w || keys.W ? 1 : 0) - (keys.ArrowDown || keys.s || keys.S ? 1 : 0) + touchThr;
-    thr = Math.max(-1, Math.min(1, thr));
+  function crash() {
+    game.s = newAircraft(game.spec, game.s.p.x, 150, game.s.p.z, game.s.psi);
+    game.s.thr = 0.8;
+    say('Você bateu! Voltando ao céu.', 2500);
+  }
 
-    me.ang += turn * pl.giro;
-    const target = pl.vel * (0.5 + 0.5 * (thr + 1) / 2);
-    me.spd += (target - me.spd) * 0.05;
-    me.x += Math.cos(me.ang) * me.spd;
-    me.y += Math.sin(me.ang) * me.spd;
-
-    // colisão com o avião do amigo: os dois se empurram igualmente
-    if (game.remote) {
-      const rm = game.remote;
-      const d = dist(me, rm);
-      if (d < 26 && d > 0.01) {
-        const o = 26 - d;
-        me.x += (me.x - rm.x) / d * o;
-        me.y += (me.y - rm.y) / d * o;
-        me.spd *= 0.5;
+  // passo físico com intervalos fixos (estável em qualquer taxa de quadros)
+  const FIXED = 1 / 120;
+  function update(frameDt) {
+    game.acc += frameDt;
+    let steps = 0;
+    while (game.acc >= FIXED && steps < 12) {
+      game.acc -= FIXED;
+      steps++;
+      const pl = game.spec;
+      let pitch = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
+      let roll = (keys.ArrowRight || keys.d || keys.D ? 1 : 0) - (keys.ArrowLeft || keys.a || keys.A ? 1 : 0);
+      if (touchTurn) roll = touchTurn;
+      let thr = (keys.w || keys.W ? 1 : 0) - (keys.s || keys.S ? 1 : 0);
+      if (touchThr) thr = 1;
+      stepFlight(game.s, pl, { pitch, roll, thr }, FIXED);
+      if (game.s.crashed) { crash(); break; }
+      // colisão com o avião do amigo: os dois se empurram
+      if (mp && game.remote) {
+        const rp = game.remote.p;
+        const dx = game.s.p.x - rp[0], dy = game.s.p.y - rp[1], dz = game.s.p.z - rp[2];
+        const d = Math.hypot(dx, dy, dz);
+        if (d < 12 && d > 0.01) {
+          const o = (12 - d) * 0.5;
+          game.s.p.x += dx / d * o; game.s.p.y += dy / d * o; game.s.p.z += dz / d * o;
+          game.s.v.x *= 0.7; game.s.v.y *= 0.7; game.s.v.z *= 0.7;
+        }
       }
     }
 
     // argolas
-    for (const r of ringsAround(me.x, me.y)) {
-      if (!game.done.has(r.id) && dist(me, r) < r.r) {
+    const p = game.s.p;
+    syncWorld(p);
+    for (const c of cellsNear(p.x, p.z, 4)) {
+      const r = ringAt(c[0], c[1]);
+      if (!r || game.done.has(r.id)) continue;
+      const d = Math.hypot(p.x - r.x, p.y - r.y, p.z - r.z);
+      if (d < RING_R - 2) {
         game.done.add(r.id);
         game.count++;
         game.gain += 10;
         coins += 10;
         save();
+        const o = ringMeshes.get(r.id);
+        if (o) o.m.material = doneMat;
+        say('+10 moedas!', 900);
       }
     }
+    // (argolas fora da área carregada ainda não são lidas, pois sincronizam por proximidade)
+
+    // desenho do avião
+    const bv = bodyVectors(game.s);
+    game.planeMesh.position.set(p.x, p.y, p.z);
+    orientPlane(game.planeMesh, bv.f, bv.up);
 
     // envia posição ao amigo
-    const now = performance.now();
-    if (game.ch && game.ch.readyState === 'open' && now - game.lastSend > 50) {
-      game.lastSend = now;
-      game.ch.send(JSON.stringify({ t: 's', x: me.x, y: me.y, a: me.ang, c: pl.cor, g: game.gain }));
+    if (mp && game.ch && game.ch.readyState === 'open') {
+      const now = performance.now();
+      if (now - game.lastSend > 40) {
+        game.lastSend = now;
+        game.ch.send(JSON.stringify({
+          t: 's', p: [p.x, p.y, p.z],
+          f: [bv.f.x, bv.f.y, bv.f.z], u: [bv.up.x, bv.up.y, bv.up.z],
+          c: planeOf(selected).cor, g: game.gain
+        }));
+      }
     }
-  }
-
-  // ---------- Desenho ----------
-  function drawPlane(x, y, ang, color) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(ang);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(18, 0);
-    ctx.lineTo(-10, -4);
-    ctx.lineTo(-12, 0);
-    ctx.lineTo(-10, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillRect(-4, -14, 8, 28);
-    ctx.restore();
-  }
-
-  function draw() {
-    const W = cv.width, H = cv.height;
-    ctx.fillStyle = '#0b1d33';
-    ctx.fillRect(0, 0, W, H);
-    if (!game) return;
-
-    const camX = game.me.x - W / 2, camY = game.me.y - H / 2;
-
-    // pontinhos de referência para sentir a velocidade
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    const step = 120;
-    for (let x = Math.floor(camX / step) * step; x < camX + W + step; x += step)
-      for (let y = Math.floor(camY / step) * step; y < camY + H + step; y += step)
-        ctx.fillRect(x - camX, y - camY, 2, 2);
-
-    // argolas
-    for (const r of ringsAround(game.me.x, game.me.y)) {
-      ctx.beginPath();
-      ctx.arc(r.x - camX, r.y - camY, r.r, 0, Math.PI * 2);
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = game.done.has(r.id) ? '#555' : '#ffd54a';
-      ctx.stroke();
+    if (game.remoteMesh && game.remote) {
+      game.remoteMesh.position.set(game.remote.p[0], game.remote.p[1], game.remote.p[2]);
+      orientPlane(game.remoteMesh, { x: game.remote.f[0], y: game.remote.f[1], z: game.remote.f[2] },
+        { x: game.remote.u[0], y: game.remote.u[1], z: game.remote.u[2] });
     }
 
-    // amigo
-    if (game.remote) {
-      drawPlane(game.remote.x - camX, game.remote.y - camY, game.remote.a, game.remote.c);
-    }
-    // você
-    drawPlane(W / 2, H / 2, game.me.ang, planeOf(selected).cor);
+    // câmera atrás do avião
+    const bvc = bodyVectors(game.s);
+    const camPos = new THREE.Vector3(p.x - bvc.f.x * 26 + bvc.up.x * 8, p.y - bvc.f.y * 26 + bvc.up.y * 8 + 3, p.z - bvc.f.z * 26 + bvc.up.z * 8);
+    camera.position.lerp(camPos, 0.2);
+    camera.lookAt(p.x + bvc.f.x * 10, p.y + bvc.f.y * 10, p.z + bvc.f.z * 10);
+    camera.fov = 70 + Math.min(20, vlen(game.s.v) * 0.12);
+    camera.updateProjectionMatrix();
 
     // HUD
-    let txt = 'Moedas: ' + coins + '   Argolas nesta partida: ' + game.count;
-    if (game.ch) txt += '   |   Amigo: ' + (game.remote ? 'online (+' + game.remote.g + ' argolas)' : 'aguardando...');
+    const kmh = Math.round(vlen(game.s.v) * 3.6);
+    let txt = 'Moedas: ' + coins + '\nArgolas: ' + game.count +
+      '\nVelocidade: ' + kmh + ' km/h' +
+      '\nAltitude: ' + Math.round(p.y) + ' m' +
+      '\nMotor: ' + Math.round(game.s.thr * 100) + '%';
+    if (mp) txt += '\nAmigo: ' + (game.remote ? 'online (+' + game.remote.g + ' argolas)' : 'aguardando...');
     document.getElementById('hud').textContent = txt;
+    alertaEl.textContent = game.s.stalled ? 'ESTOL! Abaixe o nariz e acelere' : '';
+    if (msgTimer && performance.now() > msgTimer) { msgEl.textContent = ''; msgTimer = 0; }
   }
 
-  let lastTime = 0;
-  function frame(now) {
-    if (game) update();
-    draw();
-    requestAnimationFrame(frame);
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (running && game) update(dt);
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
   }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
 
-  // ---------- Menu e loja ----------
-  const menu = document.getElementById('menu');
-  const mainBox = document.getElementById('mainBox');
-  const netBox = document.getElementById('netBox');
-  const netContent = document.getElementById('netContent');
-  const statusEl = document.getElementById('status');
+  // ================= LOJA =================
   const shopEl = document.getElementById('shop');
-
-  function hideMenu() { menu.classList.add('hidden'); }
-  function showMainBox() {
-    menu.classList.remove('hidden');
-    mainBox.classList.remove('hidden');
-    netBox.classList.add('hidden');
-    renderShop();
-  }
-  function showNetBox() {
-    menu.classList.remove('hidden');
-    mainBox.classList.add('hidden');
-    netBox.classList.remove('hidden');
-    netContent.innerHTML = '';
-    statusEl.textContent = '';
-  }
-
   function renderShop() {
     shopEl.innerHTML = '';
     PLANES.forEach(p => {
       const row = document.createElement('div');
       row.className = 'row';
       const info = document.createElement('div');
-      info.textContent = p.nome + ' (vel. ' + p.vel + ', giro ' + p.giro + ')';
+      info.textContent = p.nome + ' (máx. ' + Math.round(p.vmax * 3.6) + ' km/h, estol ' + Math.round(p.stall * 3.6) + ' km/h)';
       row.appendChild(info);
 
       const btn = document.createElement('button');
@@ -306,97 +531,111 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     shopEl.appendChild(c);
   }
 
-  document.getElementById('btnPlay').onclick = () => startGame(null, 0);
+  document.getElementById('play').onclick = function () { this.blur(); startGame(null, null); };
   document.getElementById('btnBack').onclick = () => {
-    if (pc) { try { pc.close(); } catch (e) {} }
-    pc = null; dc = null;
-    showMainBox();
+    if (mp && mp.pc) { try { mp.pc.close(); } catch (e) {} }
+    mp = null;
+    showMenu();
   };
 
-  // ---------- Multiplayer (2 jogadores, conexão direta WebRTC) ----------
-  let pc = null, dc = null;
+  // ================= MULTIPLAYER (2 jogadores, conexão direta WebRTC) =================
+  const netBox = document.getElementById('netBox');
+  const netContent = document.getElementById('netContent');
+  const statusEl = document.getElementById('status');
+  if (!MULTI) document.getElementById('mpButtons').classList.add('hidden');
 
+  function showNetBox() {
+    document.getElementById('menu').classList.remove('hidden');
+    document.getElementById('mainBox').classList.add('hidden');
+    netBox.classList.remove('hidden');
+    netContent.innerHTML = '';
+    statusEl.textContent = '';
+  }
+  // Espera a coleta de endereços; se demorar, segue com o que já foi coletado (evita travar em "Gerando código...")
   function waitIce(conn) {
     return new Promise(resolve => {
       if (conn.iceGatheringState === 'complete') return resolve();
+      const done = () => { clearTimeout(timer); resolve(); };
+      const timer = setTimeout(done, 3000);
       conn.addEventListener('icegatheringstatechange', () => {
-        if (conn.iceGatheringState === 'complete') resolve();
+        if (conn.iceGatheringState === 'complete') done();
       });
     });
   }
-
-  function readyChannel(channel, role) {
-    dc = channel;
-    const x = role === 'host' ? -150 : 150;
-    if (channel.readyState === 'open') startGame(channel, x);
-    else channel.onopen = () => startGame(channel, x);
-  }
-
   function encode(desc) { return btoa(JSON.stringify(desc)); }
   function decode(text) { return JSON.parse(atob(text.trim())); }
+  function readyChannel(channel, role) {
+    const go = () => { mp = { pc: mp && mp.pc }; statusEl.textContent = 'Conectado!'; startGame(channel, role); };
+    if (channel.readyState === 'open') go(); else channel.onopen = go;
+  }
 
-  // Anfitrião: cria a sala e gera o código
-  document.getElementById('btnHost').onclick = async () => {
-    showNetBox();
-    netContent.innerHTML =
-      '<h2 style="margin-top:0">Criar sala</h2>' +
-      '<p>1) Envie este código ao seu amigo:</p>' +
-      '<textarea id="offerOut" readonly></textarea>' +
-      '<p>2) Cole aqui a resposta que ele gerar:</p>' +
-      '<textarea id="answerIn" placeholder="Cole a resposta aqui"></textarea>' +
-      '<button id="btnConnect">Conectar</button>';
-    statusEl.textContent = 'Gerando código...';
-    try {
-      pc = new RTCPeerConnection({ iceServers: [] });
-      const channel = pc.createDataChannel('jogo');
-      readyChannel(channel, 'host');
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      await waitIce(pc);
-      document.getElementById('offerOut').value = encode(pc.localDescription);
-      statusEl.textContent = 'Aguardando a resposta do amigo.';
-      document.getElementById('btnConnect').onclick = async () => {
-        try {
-          await pc.setRemoteDescription(decode(document.getElementById('answerIn').value));
-          statusEl.textContent = 'Conectando...';
-        } catch (e) {
-          statusEl.textContent = 'Resposta inválida. Confira o texto copiado.';
-        }
-      };
-    } catch (e) {
-      statusEl.textContent = 'Seu navegador não suporta multiplayer aqui.';
-    }
-  };
-
-  // Convidado: entra com o código do anfitrião
-  document.getElementById('btnJoin').onclick = () => {
-    showNetBox();
-    netContent.innerHTML =
-      '<h2 style="margin-top:0">Entrar na sala</h2>' +
-      '<p>1) Cole o código que seu amigo enviou:</p>' +
-      '<textarea id="offerIn" placeholder="Cole o código aqui"></textarea>' +
-      '<button id="btnAnswer">Gerar resposta</button>' +
-      '<p>2) Envie a resposta abaixo ao anfitrião:</p>' +
-      '<textarea id="answerOut" readonly></textarea>';
-    document.getElementById('btnAnswer').onclick = async () => {
-      statusEl.textContent = 'Gerando resposta...';
+  if (MULTI) {
+    document.getElementById('btnHost').onclick = async () => {
+      showNetBox();
+      netContent.innerHTML =
+        '<h2 style="margin-top:0">Criar sala</h2>' +
+        '<p>1) Envie este código ao seu amigo:</p>' +
+        '<textarea id="offerOut" readonly></textarea>' +
+        '<p>2) Cole aqui a resposta que ele gerar:</p>' +
+        '<textarea id="answerIn" placeholder="Cole a resposta aqui"></textarea>' +
+        '<button id="btnConnect">Conectar</button>';
+      statusEl.textContent = 'Gerando código...';
       try {
-        const offer = decode(document.getElementById('offerIn').value);
-        pc = new RTCPeerConnection({ iceServers: [] });
-        pc.ondatachannel = e => readyChannel(e.channel, 'guest');
-        await pc.setRemoteDescription(offer);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        mp = { pc };
+        const channel = pc.createDataChannel('jogo');
+        readyChannel(channel, 'host');
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
         await waitIce(pc);
-        document.getElementById('answerOut').value = encode(pc.localDescription);
-        statusEl.textContent = 'Envie a resposta ao anfitrião. Quando ele conectar, a partida começa.';
+        document.getElementById('offerOut').value = encode(pc.localDescription);
+        statusEl.textContent = 'Aguardando a resposta do amigo.';
+        document.getElementById('btnConnect').onclick = async () => {
+          try {
+            await pc.setRemoteDescription(decode(document.getElementById('answerIn').value));
+            statusEl.textContent = 'Conectando...';
+          } catch (e) {
+            statusEl.textContent = 'Resposta inválida. Confira o texto copiado.';
+          }
+        };
       } catch (e) {
-        statusEl.textContent = 'Código inválido. Confira o texto copiado.';
+        statusEl.textContent = 'Seu navegador não suporta multiplayer aqui.';
       }
     };
-  };
 
-  showMainBox();
+    document.getElementById('btnJoin').onclick = () => {
+      showNetBox();
+      netContent.innerHTML =
+        '<h2 style="margin-top:0">Entrar na sala</h2>' +
+        '<p>1) Cole o código que seu amigo enviou:</p>' +
+        '<textarea id="offerIn" placeholder="Cole o código aqui"></textarea>' +
+        '<button id="btnAnswer">Gerar resposta</button>' +
+        '<p>2) Envie a resposta abaixo ao anfitrião:</p>' +
+        '<textarea id="answerOut" readonly></textarea>';
+      document.getElementById('btnAnswer').onclick = async () => {
+        statusEl.textContent = 'Gerando resposta...';
+        try {
+          const offer = decode(document.getElementById('offerIn').value);
+          const pc = new RTCPeerConnection({ iceServers: [] });
+          mp = { pc };
+          pc.ondatachannel = e => readyChannel(e.channel, 'guest');
+          await pc.setRemoteDescription(offer);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await waitIce(pc);
+          document.getElementById('answerOut').value = encode(pc.localDescription);
+          statusEl.textContent = 'Envie a resposta ao anfitrião. Quando ele conectar, a partida começa.';
+        } catch (e) {
+          statusEl.textContent = 'Código inválido. Confira o texto copiado.';
+        }
+      };
+    };
+  }
+
+  // gancho de teste (somente leitura)
+  window.__aviao = { get: () => ({ game, coins, running, keys }) };
+
+  renderShop();
 })();
 </script>
 </body>
