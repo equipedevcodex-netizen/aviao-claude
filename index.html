@@ -4,23 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anéis 3D</title>
-<meta name="claude:search" content="Jogo de avião 3D realista: voe pelas argolas no céu para ganhar moedas e compre aviões mais rápidos. Controle o motor, o nariz e as curvas. Tem modo para dois jogadores no mesmo computador ou na mesma rede. Também chamado de simulador de voo arcade, jogo de avião ou jogo de argolas.">
+<meta name="claude:search" content="Jogo de avião 3D realista: voe pelas argolas no céu para ganhar moedas, faça corridas contra o tempo numa pista e compre aviões mais rápidos. Controle o motor, o nariz e as curvas. Tem modo para dois jogadores. Também chamado de simulador de voo arcade, jogo de corrida de avião ou jogo de argolas.">
 <style>
-html,body{margin:0;height:100%;background:#87ceeb;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-#hud{position:fixed;top:10px;left:12px;font-size:16px;line-height:1.5;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
+html,body{margin:0;height:100%;background:#87ceeb;overflow:hidden;font-family:system-ui,sans-serif;color:#fff;touch-action:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;top:10px;left:12px;font-size:16px;line-height:1.45;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
 #msg{position:fixed;top:14%;left:0;right:0;text-align:center;font-size:26px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none;min-height:34px}
-#alerta{position:fixed;bottom:16px;left:0;right:0;text-align:center;font-size:20px;font-weight:700;color:#ff6b6b;text-shadow:0 1px 4px #000;pointer-events:none}
-#menu{position:fixed;inset:0;background:rgba(5,25,45,.6);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+#alerta{position:fixed;top:22%;left:0;right:0;text-align:center;font-size:20px;font-weight:700;color:#ff6b6b;text-shadow:0 1px 4px #000;pointer-events:none}
+#menu{position:fixed;inset:0;background:rgba(5,25,45,.6);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;touch-action:auto;overflow:auto}
 #menu.hidden{display:none}
 .box{background:#14314f;border-radius:12px;padding:20px;max-width:480px;width:100%;max-height:92vh;overflow:auto;box-sizing:border-box}
 .hidden{display:none !important}
-button{background:#2e86de;color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer;margin:4px 4px 4px 0}
+button,select{font:inherit}
+button{background:#2e86de;color:#fff;border:0;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer;margin:4px 4px 4px 0;min-height:40px}
 button:disabled{background:#555;cursor:default}
-button:focus-visible,textarea:focus-visible{outline:3px solid #ffd54a}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffd54a}
+select{padding:8px;border-radius:8px;margin:6px 0}
 textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius:6px;border:0;padding:6px;font-family:monospace;font-size:12px}
 .row{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #2a4d73;gap:8px}
 #status{font-size:13px;opacity:.85;min-height:18px}
+#lobby{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(20,49,79,.94);border-radius:12px;padding:18px 20px;max-width:min(420px,92vw);text-align:center;box-sizing:border-box;z-index:20;box-shadow:0 4px 20px rgba(0,0,0,.4)}
+#lobby.hidden{display:none}
+#touch{position:fixed;inset:0;pointer-events:none;z-index:15}
+#touch.hidden{display:none}
+#stick{position:absolute;left:18px;bottom:18px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.45);pointer-events:auto;touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(255,255,255,.6);pointer-events:none}
+#thr{position:absolute;right:14px;bottom:18px;display:flex;flex-direction:column;gap:12px;pointer-events:auto}
+.tbtn{width:104px;height:66px;border-radius:14px;background:rgba(20,49,79,.75);color:#fff;font-weight:700;font-size:16px;border:2px solid rgba(255,255,255,.45);touch-action:none;margin:0;min-height:0}
+#btnMenu{position:absolute;top:10px;right:10px;pointer-events:auto;margin:0;background:rgba(20,49,79,.8)}
+#rotate{position:fixed;inset:0;background:#0b1d33;display:flex;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:24px;box-sizing:border-box;z-index:30}
+#rotate.hidden{display:none}
+@media (max-width:700px){ #hud{font-size:13px} #msg{font-size:20px} #alerta{font-size:16px} }
 </style>
 </head>
 <body>
@@ -28,18 +42,33 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
 <div id="msg"></div>
 <div id="alerta"></div>
 
+<div id="lobby" class="hidden"></div>
+
+<div id="touch" class="hidden">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="thr">
+    <button class="tbtn" id="thrUp">MOTOR +</button>
+    <button class="tbtn" id="thrDn">MOTOR −</button>
+  </div>
+  <button id="btnMenu">Menu</button>
+</div>
+
+<div id="rotate" class="hidden">Gire o celular para a horizontal para jogar.</div>
+
 <div id="menu">
   <div class="box" id="mainBox">
     <h1 style="margin-top:0">Anéis 3D</h1>
-    <p>Voe pelas argolas douradas para ganhar moedas. Use o dinheiro para comprar aviões mais rápidos.</p>
+    <p>Voe pelas argolas douradas para ganhar moedas, ou corra a pista contra o relógio. Use o dinheiro para comprar aviões mais rápidos.</p>
     <p style="font-size:13px;opacity:.85;line-height:1.6">
-      <b>W / S</b>: aumentar ou diminuir o motor (acelerador)<br>
-      <b>↑ / ↓</b>: nariz para cima ou para baixo<br>
-      <b>← / →</b>: inclinar para fazer curvas<br>
-      Velocidade baixa demais faz o avião <b>estolar</b> e cair. Se bater no chão rápido, você cai.<br>
-      Celular: toque na metade esquerda ou direita para inclinar; a tela inteira aumenta o motor.<br>
-      Esc volta ao menu.
+      <b>Computador:</b> W / S motor · ↑ / ↓ nariz · ← / → inclinar e curvar · Esc volta ao menu.<br>
+      <b>Celular:</b> arraste o círculo para inclinar e subir/descer; use MOTOR + e MOTOR −.<br>
+      Velocidade baixa demais faz o avião <b>estolar</b> e cair. Bater no chão rápido reinicia o avião (na corrida, +5 s de penalidade).
     </p>
+    <label>Modo: <select id="mode">
+      <option value="free">Voo livre (argolas)</option>
+      <option value="race">Corrida na pista (2 voltas)</option>
+    </select></label>
+    <br>
     <button id="play">Jogar sozinho</button>
     <div id="mpButtons">
       <button id="btnHost">Multiplayer: criar sala</button>
@@ -61,6 +90,8 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
 (function () {
   // Build: true = com multiplayer; false = versão para o artefato (WebRTC é bloqueado lá)
   const MULTI = true;
+  // Servidores para descobrir o caminho entre os dois computadores (ajuda fora da mesma rede)
+  const ICE = MULTI ? [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] : [];
 
   // ================= MODELO DE VOO (puro, sem gráficos) =================
   // Unidades: metros e segundos. G = gravidade.
@@ -171,37 +202,73 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   ];
   function planeOf(id) { return PLANES.find(p => p.id === id) || PLANES[0]; }
 
-  let coins = 0, owned = ['basic'], selected = 'basic';
+  let coins = 0, owned = ['basic'], selected = 'basic', recorde = null;
   try {
     const s = JSON.parse(localStorage.getItem('aviao3dSave') || 'null');
-    if (s) { coins = s.coins || 0; owned = s.owned || owned; selected = s.selected || selected; }
+    if (s) { coins = s.coins || 0; owned = s.owned || owned; selected = s.selected || selected; recorde = s.recorde ?? null; }
   } catch (e) {}
   function save() {
-    try { localStorage.setItem('aviao3dSave', JSON.stringify({ coins, owned, selected })); } catch (e) {}
+    try { localStorage.setItem('aviao3dSave', JSON.stringify({ coins, owned, selected, recorde })); } catch (e) {}
   }
 
   // ================= ENTRADA =================
   const keys = {};
-  let touchTurn = 0, touchThr = 0;
+  const touchIn = { roll: 0, pitch: 0 };
+  let thrHold = 0;
+  const isTouch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches;
   addEventListener('keydown', e => {
     keys[e.key] = true;
     if (e.key.startsWith('Arrow')) e.preventDefault();
-    if (e.key === 'Escape' && running) showMenu();
+    if (e.key === 'Escape' && running) leaveGame();
   });
   addEventListener('keyup', e => { keys[e.key] = false; });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; touchTurn = 0; touchThr = 0; });
-  function touchSide(e) {
-    const t = e.touches[0];
-    touchTurn = t.clientX < innerWidth / 2 ? -1 : 1;
-    touchThr = 0;
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; touchIn.roll = 0; touchIn.pitch = 0; thrHold = 0; });
+
+  const touchUI = document.getElementById('touch');
+  const rotateEl = document.getElementById('rotate');
+  const stickEl = document.getElementById('stick');
+  const knobEl = document.getElementById('knob');
+  let stickId = null;
+  function moveStick(e) {
+    const r = stickEl.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const R = r.width / 2 - 30;
+    const L = Math.hypot(dx, dy);
+    if (L > R) { dx *= R / L; dy *= R / L; }
+    touchIn.roll = clamp(dx / R, -1, 1);
+    touchIn.pitch = clamp(-dy / R, -1, 1);
+    knobEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
   }
-  addEventListener('touchstart', e => { if (running) touchSide(e); }, { passive: true });
-  addEventListener('touchmove', e => { if (running) touchSide(e); }, { passive: true });
-  addEventListener('touchend', () => { touchTurn = 0; });
+  stickEl.addEventListener('pointerdown', e => { stickId = e.pointerId; stickEl.setPointerCapture(e.pointerId); moveStick(e); });
+  stickEl.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
+  const endStick = e => {
+    if (e.pointerId !== stickId) return;
+    stickId = null; touchIn.roll = 0; touchIn.pitch = 0;
+    knobEl.style.transform = 'translate(0px,0px)';
+  };
+  stickEl.addEventListener('pointerup', endStick);
+  stickEl.addEventListener('pointercancel', endStick);
+  function holdBtn(el, val) {
+    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); thrHold = val; });
+    const end = () => { thrHold = 0; };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+  }
+  holdBtn(document.getElementById('thrUp'), 1);
+  holdBtn(document.getElementById('thrDn'), -1);
+  document.getElementById('btnMenu').onclick = () => leaveGame();
+
+  function updateTouchUI() {
+    const show = isTouch && running;
+    touchUI.classList.toggle('hidden', !show);
+    rotateEl.classList.toggle('hidden', !(show && innerHeight > innerWidth));
+  }
 
   // ================= CENA =================
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
   renderer.setSize(innerWidth, innerHeight);
   document.body.insertBefore(renderer.domElement, document.body.firstChild);
 
@@ -215,10 +282,7 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   sun.position.set(200, 400, 100);
   scene.add(sun);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(9000, 9000),
-    new THREE.MeshStandardMaterial({ color: 0x4caf50 })
-  );
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshStandardMaterial({ color: 0x4caf50 }));
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 
@@ -226,6 +290,7 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    updateTouchUI();
   });
 
   function makePlane(color) {
@@ -254,11 +319,10 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     const z = new THREE.Vector3(f.x, f.y, f.z);
     const y = new THREE.Vector3(up.x, up.y, up.z);
     const x = new THREE.Vector3().crossVectors(y, z);
-    const m = new THREE.Matrix4().makeBasis(x, y, z);
-    mesh.quaternion.setFromRotationMatrix(m);
+    mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
   }
 
-  // ================= MUNDO: ARGOLAS E NUVENS (determinístico) =================
+  // ================= MUNDO: ARGOLAS LIVRES E NUVENS (determinístico) =================
   const CELL = 400;
   const RING_R = 30;
   function rnd(i, j, s) { const n = Math.sin(i * 127.1 + j * 311.7 + s * 74.7) * 43758.5453; return n - Math.floor(n); }
@@ -286,19 +350,21 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   const ringMeshes = new Map();
 
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-  const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
+  const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
   const cloudMeshes = new Map();
 
-  function syncWorld(pos) {
+  function syncWorld(pos, withRings) {
     for (const [i, j] of cellsNear(pos.x, pos.z, 4)) {
       const key = i + ',' + j;
-      const r = ringAt(i, j);
-      if (r && !ringMeshes.has(r.id)) {
-        const m = new THREE.Mesh(ringGeo, ringMat);
-        m.position.set(r.x, r.y, r.z);
-        m.rotation.set(r.rx, r.ry, 0);
-        scene.add(m);
-        ringMeshes.set(r.id, { m, r });
+      if (withRings) {
+        const r = ringAt(i, j);
+        if (r && !ringMeshes.has(r.id)) {
+          const m = new THREE.Mesh(ringGeo, ringMat);
+          m.position.set(r.x, r.y, r.z);
+          m.rotation.set(r.rx, r.ry, 0);
+          scene.add(m);
+          ringMeshes.set(r.id, { m, r });
+        }
       }
       if (!cloudMeshes.has(key) && rnd(i, j, 6) < 0.3) {
         const g = new THREE.Group();
@@ -325,65 +391,141 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     }
   }
 
+  // ================= PISTA DE CORRIDA =================
+  const TRACK_N = 12, LAPS = 2, TOTAL = TRACK_N * LAPS, GATE_R = 42;
+  function buildTrack() {
+    const pts = [];
+    for (let k = 0; k < TRACK_N; k++) {
+      const a = k / TRACK_N * Math.PI * 2;
+      const r = 900 + 260 * Math.sin(3 * a) + 120 * rnd(k, 0, 7);
+      pts.push({ x: Math.cos(a) * r, y: 90 + 60 * Math.sin(2 * a) + 40 * rnd(k, 1, 7), z: Math.sin(a) * r });
+    }
+    return pts.map((a, k) => {
+      const b = pts[(k + 1) % TRACK_N];
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz);
+      return { p: { x: a.x, y: a.y, z: a.z }, d: { x: dx / L, y: dy / L, z: dz / L } };
+    });
+  }
+  const track = buildTrack();
+  const gateGeo = new THREE.TorusGeometry(GATE_R, 3, 12, 48);
+  const nextMat = new THREE.MeshStandardMaterial({ color: 0x2ecc71, emissive: 0x104a20 });
+  const gateMeshes = [];
+  let pathLine = null;
+  function showGates(on) {
+    if (on && !gateMeshes.length) {
+      track.forEach(g => {
+        const m = new THREE.Mesh(gateGeo, ringMat);
+        m.position.set(g.p.x, g.p.y, g.p.z);
+        m.lookAt(g.p.x + g.d.x, g.p.y + g.d.y, g.p.z + g.d.z);
+        gateMeshes.push(m);
+      });
+      const pts = track.map(g => new THREE.Vector3(g.p.x, g.p.y, g.p.z));
+      pts.push(pts[0].clone());
+      pathLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
+    }
+    if (on) {
+      gateMeshes.forEach(m => scene.add(m));
+      scene.add(pathLine);
+      for (const [, o] of ringMeshes) scene.remove(o.m);
+      ringMeshes.clear();
+    } else {
+      gateMeshes.forEach(m => scene.remove(m));
+      if (pathLine) scene.remove(pathLine);
+    }
+  }
+  // lane: -1 esquerda, 0 meio, 1 direita (cada avião fica numa faixa, sem nascer em cima do outro)
+  function placeOnGrid(spec, lane) {
+    const g0 = track[0];
+    const px = -g0.d.z, pz = g0.d.x, PL = Math.hypot(px, pz) || 1;
+    const off = (lane || 0) * 16;
+    const x = g0.p.x - g0.d.x * 260 + px / PL * off, y = Math.max(30, g0.p.y - g0.d.y * 260), z = g0.p.z - g0.d.z * 260 + pz / PL * off;
+    const s = newAircraft(spec, x, y, z, Math.atan2(g0.d.x, g0.d.z));
+    s.theta = Math.asin(clamp(g0.d.y, -0.5, 0.5));
+    s.v = { x: g0.d.x * spec.vmax * 0.5, y: g0.d.y * spec.vmax * 0.5, z: g0.d.z * spec.vmax * 0.5 };
+    return s;
+  }
+  function newRace() {
+    return { state: 'idle', g: 0, t: 0, cd: 0, penalty: 0, finishT: null, remoteG: 0, remoteFinish: null, uiKey: '' };
+  }
+
   // ================= PARTIDA =================
   let running = false;
   let game = null;
-  let mp = null;          // estado do multiplayer
+  let mp = null;          // { pc, ch, role }
   const msgEl = document.getElementById('msg');
   const alertaEl = document.getElementById('alerta');
   let msgTimer = 0;
   function say(text, ms) { msgEl.textContent = text; msgTimer = performance.now() + (ms || 2000); }
+  function fmt(t) {
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2);
+  }
 
-  function startGame(channel, role) {
+  function sendRaw(obj) {
+    if (mp && mp.ch && mp.ch.readyState === 'open') mp.ch.send(JSON.stringify(obj));
+  }
+
+  function startSession(mode, role) {
     if (running) return;
     if (game && game.planeMesh) scene.remove(game.planeMesh);
-    for (const [, o] of ringMeshes) scene.remove(o.m);
-    ringMeshes.clear();
-
+    if (game && game.remoteMesh) scene.remove(game.remoteMesh);
+    hideLobby();
     const spec = planeOf(selected);
-    const startX = role === 'guest' ? 60 : role === 'host' ? -60 : 0;
     game = {
-      spec,
-      s: newAircraft(spec, startX, 120, 0, 0),
+      mode, role, spec,
+      s: null,
       planeMesh: makePlane(spec.cor),
-      done: new Set(),
-      count: 0,
-      gain: 0,
-      acc: 0,
-      ch: channel || null,
-      lastSend: 0,
       remoteMesh: null,
-      remote: null
+      done: new Set(), count: 0, gain: 0, acc: 0,
+      lastSend: 0,
+      remote: null, rShown: null,
+      race: null
     };
+    if (mode === 'race') {
+      game.race = newRace();
+      game.lane = role === 'guest' ? 1 : role === 'host' ? -1 : 0;
+      game.s = placeOnGrid(spec, game.lane);
+      showGates(true);
+    } else {
+      showGates(false);
+      const sx = role === 'guest' ? 60 : role === 'host' ? -60 : 0;
+      game.s = newAircraft(spec, sx, 120, 0, 0);
+    }
     scene.add(game.planeMesh);
-    if (channel) {
-      channel.onmessage = e => {
-        const m = JSON.parse(e.data);
-        if (m.t === 's') {
-          game.remote = { p: m.p, f: m.f, u: m.u, c: m.c, g: m.g };
-        }
-      };
+    if (mp && mp.ch) {
       game.remoteMesh = makePlane(0x3498db);
       scene.add(game.remoteMesh);
     }
     running = true;
     hideMenu();
-    say(channel ? 'Multiplayer: vocês estão na mesma partida' : 'Boa voo!', 2000);
+    updateTouchUI();
+    if (mode === 'race') {
+      if (!mp) raceGo();
+      else refreshRaceUI();
+    }
+    say(mp ? 'Vocês estão na mesma partida' : 'Boa voo!', 2000);
   }
 
-  function endGame() {
+  function leaveGame() {
     if (mp && mp.pc) { try { mp.pc.close(); } catch (e) {} }
     mp = null;
     running = false;
-    if (game && game.remoteMesh) scene.remove(game.remoteMesh);
+    if (game) {
+      if (game.planeMesh) scene.remove(game.planeMesh);
+      if (game.remoteMesh) scene.remove(game.remoteMesh);
+    }
     game = null;
+    showGates(false);
+    showMenu();
   }
 
   function showMenu() {
     running = false;
+    hideLobby();
     document.getElementById('menu').classList.remove('hidden');
     document.getElementById('mainBox').classList.remove('hidden');
     document.getElementById('netBox').classList.add('hidden');
+    updateTouchUI();
     renderShop();
   }
   function hideMenu() { document.getElementById('menu').classList.add('hidden'); }
@@ -391,27 +533,141 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
   function crash() {
     game.s = newAircraft(game.spec, game.s.p.x, 150, game.s.p.z, game.s.psi);
     game.s.thr = 0.8;
-    say('Você bateu! Voltando ao céu.', 2500);
+    if (!game.race || game.race.state !== 'racing') say('Você bateu! Voltando ao céu.', 2500);
+  }
+
+  // ----- corrida -----
+  function raceReset() {
+    game.race = newRace();
+    game.s = placeOnGrid(game.spec, game.lane);
+    game.acc = 0;
+  }
+  function raceGo() {
+    if (!game || !game.race) return;
+    game.race.state = 'count';
+    game.race.cd = 3.2;
+  }
+  function checkGate(prev, cur) {
+    const race = game.race;
+    if (race.state !== 'racing' || race.g >= TOTAL) return;
+    const G = track[race.g % TRACK_N];
+    const n = G.d, c = G.p;
+    const dp = (prev.x - c.x) * n.x + (prev.y - c.y) * n.y + (prev.z - c.z) * n.z;
+    const dc = (cur.x - c.x) * n.x + (cur.y - c.y) * n.y + (cur.z - c.z) * n.z;
+    if (!(dp < 0 && dc >= 0)) return;            // cruzou o plano da argola no sentido certo?
+    const t = dp / (dp - dc);
+    const hx = prev.x + (cur.x - prev.x) * t, hy = prev.y + (cur.y - prev.y) * t, hz = prev.z + (cur.z - prev.z) * t;
+    if (Math.hypot(hx - c.x, hy - c.y, hz - c.z) > GATE_R) return; // passou ao lado
+    race.g++;
+    coins += 5; save();
+    if (race.g === TOTAL) finishRace();
+    else say('Argola ' + race.g + '/' + TOTAL, 700);
+    sendRaw({ t: 'p', g: race.g });
+  }
+  function finishRace() {
+    const race = game.race;
+    race.state = 'done';
+    race.finishT = race.t + race.penalty;
+    coins += 100;
+    if (!mp && (recorde === null || race.finishT < recorde)) recorde = race.finishT;
+    save();
+    sendRaw({ t: 'f', tm: race.finishT });
+    say('Chegada! ' + fmt(race.finishT), 3000);
+  }
+
+  // ----- painel da corrida (lobby / resultado) -----
+  const lobbyEl = document.getElementById('lobby');
+  function hideLobby() { lobbyEl.classList.add('hidden'); lobbyEl.innerHTML = ''; if (game && game.race) game.race.uiKey = ''; }
+  function setLobby(html, buttons) {
+    lobbyEl.innerHTML = html;
+    (buttons || []).forEach(b => {
+      const el = document.createElement('button');
+      el.textContent = b.label;
+      el.onclick = b.fn;
+      lobbyEl.appendChild(el);
+    });
+    lobbyEl.classList.remove('hidden');
+  }
+  function refreshRaceUI() {
+    if (!game || !game.race) { hideLobby(); return; }
+    const race = game.race;
+    const host = game.role === 'host' || !mp;
+    let key = '', html = '', buttons = [];
+    if (race.state === 'idle') {
+      if (mp && host) {
+        key = 'idle-host';
+        html = '<h3 style="margin-top:0">Corrida pronta</h3><p>Quando vocês estiverem prontos, comece.</p>';
+        buttons = [{ label: 'Começar corrida', fn: () => { sendRaw({ t: 'go' }); raceGo(); } }];
+      } else if (mp) {
+        key = 'idle-guest';
+        html = '<h3 style="margin-top:0">Corrida pronta</h3><p>Aguardando o anfitrião começar…</p>';
+      }
+    } else if (race.state === 'done') {
+      const both = mp && race.remoteFinish !== null;
+      let winner = '';
+      if (mp) {
+        if (both) winner = race.finishT <= race.remoteFinish ? 'Você venceu!' : 'Seu amigo venceu.';
+        else winner = 'Você terminou. Aguardando o amigo…';
+      }
+      key = 'done-' + (both ? 'both' : 'me') + '-' + (mp ? (host ? 'h' : 'g') : 's');
+      html = '<h3 style="margin-top:0">Chegada!</h3>' +
+        '<p>Seu tempo: <b>' + fmt(race.finishT) + '</b>' +
+        (mp && race.remoteFinish !== null ? '<br>Amigo: <b>' + fmt(race.remoteFinish) + '</b>' : '') +
+        (!mp && recorde !== null ? '<br>Recorde: <b>' + fmt(recorde) + '</b>' : '') + '</p>' +
+        (winner ? '<p><b>' + winner + '</b></p>' : '');
+      buttons = [];
+      if (!mp) buttons.push({ label: 'Correr de novo', fn: () => { raceReset(); raceGo(); } });
+      if (mp && host) buttons.push({ label: 'Nova corrida', fn: () => { sendRaw({ t: 'again' }); raceReset(); } });
+      buttons.push({ label: 'Sair', fn: leaveGame });
+    }
+    if (key === '') { hideLobby(); return; }
+    if (key !== race.uiKey) {
+      race.uiKey = key;
+      if (buttons.length === 0 && race.state === 'idle') buttons.push({ label: 'Sair', fn: leaveGame });
+      setLobby(html, buttons);
+    }
+  }
+
+  // ----- controles de entrada combinados -----
+  function inputs() {
+    let pitch = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
+    let roll = (keys.ArrowRight || keys.d || keys.D ? 1 : 0) - (keys.ArrowLeft || keys.a || keys.A ? 1 : 0);
+    let thr = (keys.w || keys.W ? 1 : 0) - (keys.s || keys.S ? 1 : 0);
+    pitch = clamp(pitch + touchIn.pitch, -1, 1);
+    roll = clamp(roll + touchIn.roll, -1, 1);
+    thr = clamp(thr + thrHold, -1, 1);
+    return { pitch, roll, thr };
   }
 
   // passo físico com intervalos fixos (estável em qualquer taxa de quadros)
   const FIXED = 1 / 120;
+  let rKey = '';
   function update(frameDt) {
-    game.acc += frameDt;
+    const race = game.race;
+    if (race && race.state === 'count') {
+      race.cd -= frameDt;
+      if (race.cd > 0) say(String(Math.ceil(race.cd)));
+      else { race.state = 'racing'; race.t = 0; say('VAI!', 900); refreshRaceUI(); }
+    }
+
+    const physicsOn = !race || race.state === 'racing' || race.state === 'done';
+    if (!physicsOn) game.acc = 0;
+    game.acc += physicsOn ? frameDt : 0;
     let steps = 0;
-    while (game.acc >= FIXED && steps < 12) {
+    while (physicsOn && game.acc >= FIXED && steps < 12) {
       game.acc -= FIXED;
       steps++;
-      const pl = game.spec;
-      let pitch = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
-      let roll = (keys.ArrowRight || keys.d || keys.D ? 1 : 0) - (keys.ArrowLeft || keys.a || keys.A ? 1 : 0);
-      if (touchTurn) roll = touchTurn;
-      let thr = (keys.w || keys.W ? 1 : 0) - (keys.s || keys.S ? 1 : 0);
-      if (touchThr) thr = 1;
-      stepFlight(game.s, pl, { pitch, roll, thr }, FIXED);
-      if (game.s.crashed) { crash(); break; }
+      const prev = { x: game.s.p.x, y: game.s.p.y, z: game.s.p.z };
+      stepFlight(game.s, game.spec, inputs(), FIXED);
+      if (race && race.state === 'racing') race.t += FIXED;
+      if (race) checkGate(prev, game.s.p);
+      if (game.s.crashed) {
+        if (race && race.state === 'racing') race.penalty += 5;
+        crash();
+        break;
+      }
       // colisão com o avião do amigo: os dois se empurram
-      if (mp && game.remote) {
+      if (game.remote) {
         const rp = game.remote.p;
         const dx = game.s.p.x - rp[0], dy = game.s.p.y - rp[1], dz = game.s.p.z - rp[2];
         const d = Math.hypot(dx, dy, dz);
@@ -423,51 +679,66 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
       }
     }
 
-    // argolas
     const p = game.s.p;
-    syncWorld(p);
-    for (const c of cellsNear(p.x, p.z, 4)) {
-      const r = ringAt(c[0], c[1]);
-      if (!r || game.done.has(r.id)) continue;
-      const d = Math.hypot(p.x - r.x, p.y - r.y, p.z - r.z);
-      if (d < RING_R - 2) {
-        game.done.add(r.id);
-        game.count++;
-        game.gain += 10;
-        coins += 10;
-        save();
-        const o = ringMeshes.get(r.id);
-        if (o) o.m.material = doneMat;
-        say('+10 moedas!', 900);
+    syncWorld(p, !race);
+    if (!race) {
+      // argolas livres
+      for (const c of cellsNear(p.x, p.z, 4)) {
+        const r = ringAt(c[0], c[1]);
+        if (!r || game.done.has(r.id)) continue;
+        if (Math.hypot(p.x - r.x, p.y - r.y, p.z - r.z) < RING_R - 2) {
+          game.done.add(r.id);
+          game.count++;
+          game.gain += 10;
+          coins += 10;
+          save();
+          const o = ringMeshes.get(r.id);
+          if (o) o.m.material = doneMat;
+          say('+10 moedas!', 900);
+        }
       }
+    } else {
+      gateMeshes.forEach((m, k) => {
+        m.material = (race.state === 'racing' && race.g < TOTAL && k === race.g % TRACK_N) ? nextMat : ringMat;
+      });
     }
-    // (argolas fora da área carregada ainda não são lidas, pois sincronizam por proximidade)
 
-    // desenho do avião
+    // avião próprio
     const bv = bodyVectors(game.s);
     game.planeMesh.position.set(p.x, p.y, p.z);
     orientPlane(game.planeMesh, bv.f, bv.up);
 
+    // avião do amigo: interpolação suave entre pacotes
+    if (game.remote && game.remoteMesh) {
+      const tgt = game.remote;
+      if (!game.rShown) game.rShown = { p: tgt.p.slice(), f: tgt.f.slice(), u: tgt.u.slice() };
+      const k = Math.min(1, frameDt * 14);
+      for (let i = 0; i < 3; i++) {
+        game.rShown.p[i] += (tgt.p[i] - game.rShown.p[i]) * k;
+        game.rShown.f[i] += (tgt.f[i] - game.rShown.f[i]) * k;
+        game.rShown.u[i] += (tgt.u[i] - game.rShown.u[i]) * k;
+      }
+      const sh = game.rShown;
+      game.remoteMesh.position.set(sh.p[0], sh.p[1], sh.p[2]);
+      orientPlane(game.remoteMesh, { x: sh.f[0], y: sh.f[1], z: sh.f[2] }, { x: sh.u[0], y: sh.u[1], z: sh.u[2] });
+    }
+
     // envia posição ao amigo
-    if (mp && game.ch && game.ch.readyState === 'open') {
+    if (mp && mp.ch && mp.ch.readyState === 'open') {
       const now = performance.now();
       if (now - game.lastSend > 40) {
         game.lastSend = now;
-        game.ch.send(JSON.stringify({
+        sendRaw({
           t: 's', p: [p.x, p.y, p.z],
           f: [bv.f.x, bv.f.y, bv.f.z], u: [bv.up.x, bv.up.y, bv.up.z],
-          c: planeOf(selected).cor, g: game.gain
-        }));
+          c: planeOf(selected).cor, g: game.gain,
+          rg: race ? race.g : -1, rf: race && race.finishT !== null ? race.finishT : -1
+        });
       }
-    }
-    if (game.remoteMesh && game.remote) {
-      game.remoteMesh.position.set(game.remote.p[0], game.remote.p[1], game.remote.p[2]);
-      orientPlane(game.remoteMesh, { x: game.remote.f[0], y: game.remote.f[1], z: game.remote.f[2] },
-        { x: game.remote.u[0], y: game.remote.u[1], z: game.remote.u[2] });
     }
 
     // câmera atrás do avião
-    const bvc = bodyVectors(game.s);
+    const bvc = bv;
     const camPos = new THREE.Vector3(p.x - bvc.f.x * 26 + bvc.up.x * 8, p.y - bvc.f.y * 26 + bvc.up.y * 8 + 3, p.z - bvc.f.z * 26 + bvc.up.z * 8);
     camera.position.lerp(camPos, 0.2);
     camera.lookAt(p.x + bvc.f.x * 10, p.y + bvc.f.y * 10, p.z + bvc.f.z * 10);
@@ -476,14 +747,35 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
 
     // HUD
     const kmh = Math.round(vlen(game.s.v) * 3.6);
-    let txt = 'Moedas: ' + coins + '\nArgolas: ' + game.count +
-      '\nVelocidade: ' + kmh + ' km/h' +
+    let txt;
+    if (race) {
+      const lap = Math.min(LAPS, Math.floor(Math.min(race.g, TOTAL - 1) / TRACK_N) + 1);
+      txt = 'Corrida · volta ' + lap + '/' + LAPS +
+        '\nArgola ' + Math.min(race.g + (race.state === 'racing' ? 1 : 0), TOTAL) + '/' + TOTAL +
+        '\nTempo ' + fmt(race.t + race.penalty) +
+        (race.penalty ? ' (+' + race.penalty + ' s)' : '') +
+        (mp ? '' : '\nRecorde ' + (recorde !== null ? fmt(recorde) : '—'));
+    } else {
+      txt = 'Moedas: ' + coins + '\nArgolas: ' + game.count;
+    }
+    txt += '\nVelocidade: ' + kmh + ' km/h' +
       '\nAltitude: ' + Math.round(p.y) + ' m' +
       '\nMotor: ' + Math.round(game.s.thr * 100) + '%';
-    if (mp) txt += '\nAmigo: ' + (game.remote ? 'online (+' + game.remote.g + ' argolas)' : 'aguardando...');
+    if (race) txt += '\nMoedas: ' + coins;
+    if (mp) {
+      if (game.remote) {
+        let r = 'Amigo: argola ' + Math.max(0, game.remote.rg) + '/' + TOTAL;
+        if (game.remote.rf >= 0) r += ' · chegou em ' + fmt(game.remote.rf);
+        txt += '\n' + r;
+      } else txt += '\nAmigo: aguardando...';
+    }
     document.getElementById('hud').textContent = txt;
-    alertaEl.textContent = game.s.stalled ? 'ESTOL! Abaixe o nariz e acelere' : '';
+    alertaEl.textContent = physicsOn && game.s.stalled ? 'ESTOL! Abaixe o nariz e acelere' : '';
     if (msgTimer && performance.now() > msgTimer) { msgEl.textContent = ''; msgTimer = 0; }
+    if (race) {
+      const key = race.state + '|' + race.finishT + '|' + race.remoteFinish;
+      if (key !== rKey) { rKey = key; refreshRaceUI(); }
+    }
   }
 
   let last = performance.now();
@@ -531,12 +823,12 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     shopEl.appendChild(c);
   }
 
-  document.getElementById('play').onclick = function () { this.blur(); startGame(null, null); };
-  document.getElementById('btnBack').onclick = () => {
-    if (mp && mp.pc) { try { mp.pc.close(); } catch (e) {} }
-    mp = null;
-    showMenu();
+  document.getElementById('play').onclick = function () {
+    this.blur();
+    const mode = document.getElementById('mode').value;
+    startSession(mode, null);
   };
+  document.getElementById('btnBack').onclick = () => { leaveGame(); };
 
   // ================= MULTIPLAYER (2 jogadores, conexão direta WebRTC) =================
   const netBox = document.getElementById('netBox');
@@ -551,7 +843,7 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     netContent.innerHTML = '';
     statusEl.textContent = '';
   }
-  // Espera a coleta de endereços; se demorar, segue com o que já foi coletado (evita travar em "Gerando código...")
+  // Espera a coleta de endereços; se demorar, segue com o que já foi coletado
   function waitIce(conn) {
     return new Promise(resolve => {
       if (conn.iceGatheringState === 'complete') return resolve();
@@ -562,29 +854,78 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
       });
     });
   }
-  function encode(desc) { return btoa(JSON.stringify(desc)); }
-  function decode(text) { return JSON.parse(atob(text.trim())); }
-  function readyChannel(channel, role) {
-    const go = () => { mp = { pc: mp && mp.pc }; statusEl.textContent = 'Conectado!'; startGame(channel, role); };
-    if (channel.readyState === 'open') go(); else channel.onopen = go;
+  function encode(desc) { return btoa(unescape(encodeURIComponent(JSON.stringify(desc)))); }
+  function decode(text) { return JSON.parse(decodeURIComponent(escape(atob(text.trim())))); }
+
+  function remoteGone() {
+    if (!mp) return;
+    mp.ch = null;
+    if (game) {
+      game.remote = null;
+      game.rShown = null;
+      if (game.remoteMesh) { scene.remove(game.remoteMesh); game.remoteMesh = null; }
+    }
+    say('Seu amigo saiu da partida', 3000);
+    statusEl.textContent = 'Amigo desconectou.';
+  }
+
+  function onMessage(m) {
+    if (m.t === 'mode') {
+      if (!running && mp) startSession(m.m, 'guest');
+    } else if (m.t === 's') {
+      if (game) game.remote = m;
+    } else if (m.t === 'go') {
+      if (game && game.race) raceGo();
+    } else if (m.t === 'p') {
+      if (game && game.race) game.race.remoteG = m.g;
+    } else if (m.t === 'f') {
+      if (game && game.race) { game.race.remoteFinish = m.tm; refreshRaceUI(); }
+    } else if (m.t === 'again') {
+      if (game && game.race) { raceReset(); refreshRaceUI(); }
+    }
+  }
+
+  function attachChannel(channel, role, mode) {
+    mp = { pc: mp && mp.pc, ch: channel, role };
+    channel.onmessage = e => onMessage(JSON.parse(e.data));
+    channel.onclose = remoteGone;
+    const open = () => {
+      statusEl.textContent = 'Conectado!';
+      if (role === 'host') {
+        sendRaw({ t: 'mode', m: mode });
+        startSession(mode, 'host');
+      } else {
+        statusEl.textContent = 'Conectado! Aguardando o anfitrião…';
+      }
+    };
+    if (channel.readyState === 'open') open(); else channel.onopen = open;
+  }
+
+  function watchPeer(pc) {
+    pc.onconnectionstatechange = () => {
+      if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) remoteGone();
+    };
   }
 
   if (MULTI) {
     document.getElementById('btnHost').onclick = async () => {
+      const hostMode = document.getElementById('mode').value;
       showNetBox();
       netContent.innerHTML =
         '<h2 style="margin-top:0">Criar sala</h2>' +
+        '<p>Modo: ' + (hostMode === 'race' ? 'corrida' : 'voo livre') + '</p>' +
         '<p>1) Envie este código ao seu amigo:</p>' +
         '<textarea id="offerOut" readonly></textarea>' +
         '<p>2) Cole aqui a resposta que ele gerar:</p>' +
         '<textarea id="answerIn" placeholder="Cole a resposta aqui"></textarea>' +
         '<button id="btnConnect">Conectar</button>';
-      statusEl.textContent = 'Gerando código...';
+      statusEl.textContent = 'Gerando código…';
       try {
-        const pc = new RTCPeerConnection({ iceServers: [] });
-        mp = { pc };
+        const pc = new RTCPeerConnection({ iceServers: ICE });
+        mp = { pc, ch: null, role: 'host' };
+        watchPeer(pc);
         const channel = pc.createDataChannel('jogo');
-        readyChannel(channel, 'host');
+        attachChannel(channel, 'host', hostMode);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         await waitIce(pc);
@@ -593,7 +934,7 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
         document.getElementById('btnConnect').onclick = async () => {
           try {
             await pc.setRemoteDescription(decode(document.getElementById('answerIn').value));
-            statusEl.textContent = 'Conectando...';
+            statusEl.textContent = 'Conectando…';
           } catch (e) {
             statusEl.textContent = 'Resposta inválida. Confira o texto copiado.';
           }
@@ -613,12 +954,13 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
         '<p>2) Envie a resposta abaixo ao anfitrião:</p>' +
         '<textarea id="answerOut" readonly></textarea>';
       document.getElementById('btnAnswer').onclick = async () => {
-        statusEl.textContent = 'Gerando resposta...';
+        statusEl.textContent = 'Gerando resposta…';
         try {
           const offer = decode(document.getElementById('offerIn').value);
-          const pc = new RTCPeerConnection({ iceServers: [] });
-          mp = { pc };
-          pc.ondatachannel = e => readyChannel(e.channel, 'guest');
+          const pc = new RTCPeerConnection({ iceServers: ICE });
+          mp = { pc, ch: null, role: 'guest' };
+          watchPeer(pc);
+          pc.ondatachannel = e => attachChannel(e.channel, 'guest', null);
           await pc.setRemoteDescription(offer);
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -632,10 +974,14 @@ textarea{width:100%;height:70px;box-sizing:border-box;margin:6px 0;border-radius
     };
   }
 
+  // ----- controles do celular (círculo e botões) -----
+  stickEl.style.touchAction = 'none';
+
   // gancho de teste (somente leitura)
-  window.__aviao = { get: () => ({ game, coins, running, keys }) };
+  window.__aviao = { get: () => ({ game, coins, running, keys, track, TOTAL, TRACK_N, recorde, touchIn, thrHold }) };
 
   renderShop();
+  updateTouchUI();
 })();
 </script>
 </body>
